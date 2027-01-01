@@ -1,111 +1,106 @@
 <img width="1672" height="941" alt="image" src="https://github.com/user-attachments/assets/e870539f-0ac9-41a4-9096-0a3319205020" />
-1. Why do we need MDS?
-2. Why do we need MDT?
-3. Why do we need OSS?
-4. How many physical servers are required?
-5. Where do we connect the physical disks?
-6. How does a compute node access the storage?
+# **Lustre Physical Architecture – Understand It Like a Real HPC Storage Administrator**
 
-# 1. Imagine a real HPC cluster with 100 compute nodes
+Before learning installation commands, RAID configuration or troubleshooting, you should understand **how physical servers, storage disks and Lustre services are connected**.
 
-Suppose a company is building an HPC cluster for Ansys Fluent, STAR-CCM+ and other engineering applications.
+Let's take a real-world example: an HPC cluster running Ansys Fluent, STAR-CCM+ and other simulation applications, with 100 compute nodes and 1 PB shared storage.
 
-Their requirement:
+I'll explain it from the physical hardware level up to the application level.
 
-- 100 compute nodes.
-- 2 login nodes.
-- 1 PB shared Lustre storage.
-- Slurm workload manager.
-- All compute nodes must access the same shared filesystem.
+# **1. First understand the physical infrastructure**
 
-The administrator needs to build a storage system that allows all 100 compute nodes to read and write simulation data simultaneously.
+Imagine a data centre with the following physical servers.
 
-We cannot simply connect one hard disk to each compute node. Instead, we build a shared parallel filesystem.
+<img width="2560" height="1660" alt="image" src="https://github.com/user-attachments/assets/691dc216-4ba7-427e-ad94-8a6dc995ed79" />
 
-# 2. How many physical servers do we need?
 
-Let's create an illustrative Lustre infrastructure.
+We have five main types of infrastructure:
 
-## Example HPC Lustre deployment
+| Physical infrastructure | Responsibility                     |
+| ----------------------- | ---------------------------------- |
+| Login / Master server   | User access and cluster management |
+| Compute servers         | Run HPC applications               |
+| MDS server              | Manage filesystem metadata         |
+| OSS servers             | Serve actual file data             |
+| Storage disks           | Physically hold data and metadata  |
 
-# 2
+**Important:** MDS and OSS are physical servers in this example. MDT and OST are storage targets created on their storage devices.
 
-**MDS servers**
+# **2. Understand the complete Lustre architecture**
 
-Metadata service, active/standby
+Let's build an example with:
 
-# 1
+- 1 Master server.
+- 100 Compute nodes.
+- 1 MDS server.
+- 4 OSS servers.
+- 1 MDT.
+- 8 OSTs.
 
-**MDT**
+<img width="578" height="411" alt="image" src="https://github.com/user-attachments/assets/4bd6a76a-cea1-4e5d-a777-8f4e70b477d0" />
 
-Metadata storage target (example)
 
-# 8
+Understand the architecture from left to right:
 
-**OSS servers**
+1. User logs in to Master01.
+2. User submits an HPC job.
+3. Slurm allocates Compute01.
+4. Compute01 accesses the Lustre filesystem.
+5. MDS handles metadata requests.
+6. OSS servers handle actual data requests.
+7. OST storage targets store the actual file contents.
 
-Object storage services
+Now let's understand each server separately.
 
-# 64
-
-**OSTs**
-
-8 targets per OSS, illustrative
-
----
-
-**Physical server count:**
-
-- 2 MDS servers (HA pair).
-- 8 OSS servers.
-- Total = 10 physical servers.
-- 1 MDT and 64 OSTs are storage targets, not additional server counts.
-
-This is an example design, not a mandatory Lustre configuration. MGS can also be hosted on an existing MDS, and the required number of OSS servers depends on storage capacity, bandwidth and workload.
-
-# 3. Understand each physical server in the data centre
-
-## A. MDS server – Metadata management
-
-Imagine you have a physical server named:
+# **3. MDS – Metadata Server (the manager)**
+<img width="1080" height="1080" alt="image" src="https://github.com/user-attachments/assets/377711b7-9e12-4cd7-a229-4922a1d4b48b" />
+Imagine one physical server:
 
 ```plaintext
-mds01
-mds02
+Hostname: mds01
+Operating System: RHEL 8
+RAM: 256 GB
+CPU: 32 cores
+Disk: Dedicated MDT storage
 ```
 
-Both are configured for high availability.
+What is its job?
 
-What does MDS do?
-
-Suppose a user executes:
+Imagine a user creates a file:
 
 ```bash
-mkdir /lustre/project1
+touch /lustre/project1/ansys_result.dat
 ```
 
-The MDS receives the metadata request.
+The MDS handles the metadata operations associated with creating that file.
 
-It handles:
+It manages information such as:
 
-- Directory creation.
-- File names.
+- File name.
+- Directory location.
 - User ownership.
 - File permissions.
-- Directory structure.
+- File attributes.
 - File layout information.
 
-**Where is metadata stored?**
+Think of MDS as a librarian.
 
-Metadata is stored in MDT, which is backed by storage devices connected to the MDS.
+A librarian knows:
 
-Think of MDS as the manager and MDT as the manager's storage.
+- Which book exists.
+- Where the book is located.
+- Who can access it.
 
-## B. MDT – Metadata storage
+But the librarian does not physically store every book.
 
-MDT is not normally a separate physical server.
+That is the role of the storage targets and OSS servers.
 
-It is a storage target backed by a block device, such as a RAID logical volume or storage LUN.
+# **4. MDT – Metadata Target (the manager's storage)**
+<img width="1200" height="1200" alt="image" src="https://github.com/user-attachments/assets/e2cc31e5-03bf-4fe3-9540-ab35bda322ef" />
+
+Now understand MDT.
+
+MDS is the server, while MDT is the storage target used by the MDS.
 
 Example:
 
@@ -115,302 +110,318 @@ Physical Server: mds01
         |
    RAID Storage
         |
+   Logical Volume
+        |
       MDT0000
         |
    Metadata filesystem
-        |
-   File names
-   Directories
-   Permissions
-   Ownership
 ```
+
+MDT stores the metadata information.
 
 For example:
 
 ```plaintext
 /lustre/
     |
-    |--- project1/
-    |      |
-    |      |--- simulation1.dat
-    |      |--- simulation2.dat
+    +--- project1/
+    |       |
+    |       +--- ansys_result.dat
+    |       +--- fluent_output.dat
     |
-    |--- project2/
-           |
-           |--- output.dat
+    +--- project2/
+            |
+            +--- simulation.dat
 ```
 
-MDT stores the metadata needed to locate and manage these files.
+MDT stores the filesystem information required to manage these directories and files.
 
-It does not store the normal bulk contents of the simulation files.
+**Remember:**
 
-## C. OSS server – Actual data handling
+MDS = Manager.
 
-Now let's take eight physical OSS servers.
+MDT = Storage used by the manager.
+
+# **5. OSS – Object Storage Server (the data server)**
+<img width="550" height="548" alt="image" src="https://github.com/user-attachments/assets/c8047d87-c34c-498e-9f8f-5e355f6260aa" />
+
+Now imagine four physical OSS servers.
 
 ```plaintext
 oss01
 oss02
 oss03
 oss04
-oss05
-oss06
-oss07
-oss08
 ```
 
-Each server has storage devices connected to it.
-
-For example:
-
-```plaintext
-OSS01
- |
- +---- OST0000
- |
- +---- OST0001
- |
- +---- OST0002
- |
- +---- OST0003
- |
- +---- OST0004
- |
- +---- OST0005
- |
- +---- OST0006
- |
- +---- OST0007
-```
-
-The OSS handles read/write requests for these OSTs.
-
-For example, when your Ansys application writes a 100 GB result file, the Lustre client sends the data I/O requests to the relevant OSS servers.
-
-The OSS writes the data into the underlying storage.
-
-## D. OST – Actual file data storage
-
-This is where your actual simulation data is stored.
+Each server has its own storage devices.
 
 Example:
 
 ```plaintext
 OSS01
  |
- +---- OST0000 --> 20 TB
- +---- OST0001 --> 20 TB
- +---- OST0002 --> 20 TB
- +---- OST0003 --> 20 TB
- +---- OST0004 --> 20 TB
- +---- OST0005 --> 20 TB
- +---- OST0006 --> 20 TB
- +---- OST0007 --> 20 TB
+ +---- RAID Controller
+ |
+ +---- RAID 6
+ |
+ +---- Logical Volume
+ |
+ +---- OST0000
+ +---- OST0001
 ```
 
-One important clarification:
+OSS handles the data I/O requests from Lustre clients.
 
-**One OST does not necessarily mean one physical disk.**
+For example, your Ansys application writes a 100 GB result file.
 
-An OST is a Lustre storage target, usually backed by a filesystem on a block device. That block device might be a RAID volume built from multiple physical disks.
+The client sends data I/O requests to the relevant OSS servers, and the OSS writes the data into its OSTs.
 
-# 4. How does a 100 GB file get stored? Real-time scenario
+Think of OSS as a warehouse operator.
 
-This is the most important part.
+It manages access to the storage locations where actual data is kept.
 
-Imagine your Slurm cluster has 100 compute nodes, and a user submits an Ansys Fluent job.
+# **6. OST – Object Storage Target (actual data storage)**
+<img width="970" height="546" alt="image" src="https://github.com/user-attachments/assets/78beaa40-6490-440d-b4ac-7da45c785cd4" />
 
-Job output:
+
+OST stores actual file contents.
+
+Example:
 
 ```plaintext
+OSS01
+ |
+ +---- OST0000 = 20 TB
+ +---- OST0001 = 20 TB
+
+OSS02
+ |
+ +---- OST0002 = 20 TB
+ +---- OST0003 = 20 TB
+
+OSS03
+ |
+ +---- OST0004 = 20 TB
+ +---- OST0005 = 20 TB
+
+OSS04
+ |
+ +---- OST0006 = 20 TB
+ +---- OST0007 = 20 TB
+```
+
+Total capacity:
+
+8 OSTs × 20 TB = 160 TB.
+
+Remember that each OST is a logical storage target. It might be backed by multiple physical disks configured in RAID.
+
+# **7. Most important: How does a real file get stored?**
+
+Let's understand one complete example.
+
+**Scenario:** A user runs an Ansys Fluent simulation on Compute01.
+
+The application creates:
+
+```bash
 /lustre/project1/ansys_result.dat
 ```
 
 File size: 100 GB.
+<img width="559" height="387" alt="image" src="https://github.com/user-attachments/assets/9074ce4a-ce3c-47de-953a-cce497924a19" />
 
-Follow this sequence:
+Follow this flow carefully.
 
-**Step 1 – Compute node requests file creation**
+1. **User runs the application**
 
-```bash
-touch /lustre/project1/ansys_result.dat
-```
+   Compute01 executes Ansys Fluent and requests a file in `/lustre/project1`.
+2. **MDS receives metadata request**
 
-The Lustre client on the compute node communicates with MDS.
+   MDS checks directory information, permissions and file creation.
+3. **MDT manages metadata**
 
-**Step 2 – MDS checks metadata**
+   Metadata is stored on the MDT target, and Lustre establishes the file layout.
+4. **Client accesses OSS servers**
 
-MDS checks the directory and user permissions using MDT.
+   Based on the file layout, the Lustre client sends actual data I/O to the relevant OSS servers.
+5. **OSS writes to OST**
 
-**Step 3 – File layout is established**
+   The OSS accesses its OST storage targets and writes the file contents.
+6. **File becomes available**
 
-Lustre determines which OSTs will hold the file data.
+   Other Lustre clients can access the file through the shared filesystem, subject to permissions and availability.
 
-**Step 4 – Actual data writing**
+The most important distinction:
 
-The compute node sends data to the relevant OSS servers.
+## **Metadata flow**
 
-**Step 5 – OSS writes the data**
+Compute node → MDS → MDT
 
-The OSS writes the data into its OST storage targets.
+File names, directories, permissions and layout information.
 
-**Step 6 – File is available**
+## **Actual data flow**
 
-Other compute nodes can access the same file through the shared Lustre filesystem, subject to permissions.
+Compute node → OSS → OST
 
-Remember:
+Simulation results, datasets, checkpoints and file contents.
 
-- MDS/MDT: Manage file information.
-- OSS/OST: Handle and store file contents.
+# **8. Now understand Lustre striping**
 
-# 5. How do we get 1 PB storage?
+Suppose the application writes a 100 GB file.
 
-Let's calculate with our example architecture.
+If its layout uses four OSTs, Lustre can distribute the file data across four storage targets.
 
-Assume:
+<img width="2800" height="1680" alt="image" src="https://github.com/user-attachments/assets/268fcfc2-4a34-4b54-a676-aa1733c43a6c" />
 
-- 8 OSS physical servers.
-- Each OSS has 8 OSTs.
-- Each OST has 20 TB raw capacity.
-
-## Illustrative capacity calculation
-
-# 8
-
-OSS servers
-
-# 64
-
-Total OSTs
-
-# 20 TB
-
-Raw capacity per OST
-
-# 1.28 PB
-
-Total raw capacity
-
----
-
-\\[ 8\times8\times20=1280\ TB \\]
-
-Using decimal units: 1,000 TB = 1 PB.
-
-This is 1.28 PB raw capacity, not 1 PB usable capacity.
-
-After RAID protection, filesystem overhead, reserved capacity and operational headroom, usable capacity will be lower.
-
-If the customer requires 1 PB usable, we must size the underlying disks accordingly.
-
-Also, the eight OSTs per OSS are logical targets; they don't necessarily correspond to eight individual physical disks.
-
-# 6. Complete physical architecture
-
-Here is how I would explain the complete setup in an interview:
+Example:
 
 ```plaintext
-                HPC COMPUTE CLUSTER
-             +----------------------+
-             | Compute Node 01      |
-             | Compute Node 02      |
-             | Compute Node 03      |
-             |        ...           |
-             | Compute Node 100     |
-             +----------+-----------+
-                        |
-                    LNet Network
-                        |
-           +------------+------------+
-           |                         |
-       MDS01                      MDS02
-       Active                     Standby
-           |
-         MDT0000
-           |
-   Metadata Storage
-           |
-     +-----+-------------------------------+
-     |             |             |         |
-   OSS01         OSS02         OSS03 ... OSS08
-     |             |             |         |
-   OSTs          OSTs          OSTs      OSTs
-     |             |             |         |
-   Disks         Disks         Disks     Disks
-     +-------------+-------------+---------+
-                   |
-             1 PB Shared Storage
+File: ansys_result.dat
+Size: 100 GB
+Stripe count: 4
+
+         Lustre Client
+               |
+       +-------+-------+
+       |       |       |
+     OSS01   OSS02   OSS03 OSS04
+       |       |       |    |
+      OST0    OST2    OST4 OST6
+       |       |       |    |
+      25GB    25GB    25GB 25GB
 ```
 
-The diagram is simplified. Actual deployments use the appropriate HA configuration, shared or replicated metadata storage, network paths and storage protection.
+This is a simplified illustration. Actual distribution depends on stripe size, layout and OST allocation.
 
-## 7. What happens if a physical server fails?
-
-This is another important interview question.
-
-| Failure                     | Impact                                                                   |
-| --------------------------- | ------------------------------------------------------------------------ |
-| MDS active server fails     | Standby MDS may take over if HA is configured correctly                  |
-| MDT storage fails           | Metadata operations become unavailable                                   |
-| OSS server fails            | OSTs served by that OSS become unavailable                               |
-| One OST becomes unavailable | Files using that OST may have I/O failures                               |
-| LNet network fails          | Clients may lose connectivity to storage                                 |
-| One physical disk fails     | RAID/storage protection may maintain service, depending on configuration |
-
-Note: Lustre is not automatically a backup system. HA, RAID and storage replication must be designed separately.
-
-## 8. What commands will you use in this real environment?
-
-Suppose you log in to a compute node.
+Check the stripe layout:
 
 ```bash
-# Check Lustre mount
-df -hT
-
-# Check Lustre capacity
-lfs df -h
-
-# Check inode capacity
-lfs df -i
-
-# Check OST list
-lfs osts
-
-# Check file striping
 lfs getstripe /lustre/project1/ansys_result.dat
-
-# Check Lustre devices
-lctl dl
-
-# Check LNet network
-lnetctl net show
-
-# Check Lustre kernel errors
-dmesg -T | grep -i lustre
 ```
 
-These are the commands you should practise before the interview.
+Create a new file with four OSTs:
 
----
+```bash
+lfs setstripe -c 4 -S 4M \
+/lustre/project1/test.dat
+```
 
-## 9. Test your understanding
+- `-c 4` = Four OSTs.
+- `-S 4M` = 4 MB stripe size.
 
-Let me ask you one practical question.
+# **9. Most important part – How to troubleshoot based on architecture**
 
-**Scenario:** Your HPC cluster has 100 compute nodes and 8 OSS servers. One OSS server, `oss03`, suddenly goes down.
+Now imagine you are working as an HPC administrator.
 
-What will happen?
+Different users report different problems.
 
-**Select the correct answer:**
+Your first job is to identify whether the issue is related to metadata, data storage, networking or the client.
 
-Only the OSTs managed by oss03 are affected; other OSS servers can continue serving their OSTs.
+| User complaint               | Component to investigate          | First commands                  |
+| ---------------------------- | --------------------------------- | ------------------------------- |
+| Cannot create directories    | MDS / MDT                         | `lctl dl`, `dmesg`              |
+| Cannot write large files     | OSS / OST                         | `lfs df -h`, `lctl dl`          |
+| One OST full                 | Individual OST                    | `lfs df -h`                     |
+| Cannot mount Lustre          | MGS / LNet / client               | `lnetctl net show`, `lctl ping` |
+| File access is slow          | OSS / OST / network               | I/O statistics, `ibstat`        |
+| Permission denied            | MDT metadata / client credentials | `id`, `ls -ld`, `getfacl`       |
+| All metadata operations slow | MDS / MDT                         | MDS CPU, MDT latency and logs   |
 
-The entire Lustre filesystem is always deleted.
+## **10. Learn troubleshooting through three scenarios**
 
-MDS automatically becomes OSS03.
+### **Scenario A: User cannot create a directory**
 
-All compute nodes must be reinstalled.
+User reports:
 
-[Check my answer]
+```bash
+mkdir /lustre/project1/test
+mkdir: cannot create directory: Input/output error
+```
 
-**My suggestion:** Understand this physical architecture first. Once you understand which server manages metadata and which servers handle actual storage data, Lustre troubleshooting becomes much easier.
+Where will you investigate?
+
+**MDS and MDT first.**
+
+On MDS:
+
+```bash
+lctl dl
+dmesg -T | grep -iE 'lustre|ldiskfs'
+```
+
+On the client:
+
+```bash
+df -hT
+lctl ping <mds-nid>
+```
+
+Investigate metadata target availability, MDS health and network connectivity.
+
+### **Scenario B: User cannot write a large file**
+
+User reports:
+
+```plaintext
+No space left on device
+```
+
+Where will you investigate?
+
+**OSS and OST first**, but also check MDT capacity and inodes.
+
+On a mounted client:
+
+```bash
+lfs df -h
+lfs df -i
+```
+
+Check the individual OST usage.
+
+If one OST is full, investigate its capacity and allocation. Do not assume the entire filesystem is full.
+
+### **Scenario C: Lustre is very slow**
+
+User reports:
+
+```plaintext
+My simulation normally completes in 2 hours.
+Now it takes 5 hours.
+```
+
+Where will you investigate?
+
+Check:
+
+1. Compute node CPU and memory.
+2. OSS CPU and memory.
+3. OST disk latency and RAID health.
+4. InfiniBand link status.
+5. LNet statistics.
+6. File stripe layout.
+7. Application I/O pattern.
+
+Useful commands:
+
+```bash
+ibstat
+```
+
+```bash
+lnetctl net show
+```
+
+```bash
+lfs getstripe /lustre/project1/result.dat
+```
+
+```bash
+lctl dl
+```
+
+Do not immediately blame Lustre. The application, compute node, storage device or network may be the bottleneck.
+
+**My advice for your Senior HPC interview:** Don't start by memorising 50 Lustre commands. First draw the physical architecture on paper, identify where metadata lives, identify where actual data lives, and trace one file from a compute node to an OST. Once you can explain that flow confidently, the installation and troubleshooting commands will make much more sense.&#x20;
