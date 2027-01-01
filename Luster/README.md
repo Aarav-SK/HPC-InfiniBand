@@ -423,5 +423,28 @@ lctl dl
 ```
 
 Do not immediately blame Lustre. The application, compute node, storage device or network may be the bottleneck.
-
+Understand the complete performance layers
+<img width="622" height="461" alt="image" src="https://github.com/user-attachments/assets/9d26c13c-ed6a-4ac4-970c-fbcaa3f9ec93" />
+Performance investigation layers
+1. Application layer
+   
+   Ansys, Fluent, PyTorch, MPI application I/O.
+2. Client layer
+   
+   Compute node CPU, memory, I/O wait and Lustre client.
+3. Metadata layer
+   
+   MDS and MDT performance.
+4. Lustre network layer
+   
+   LNet communication.
+5. Physical network layer
+   
+   InfiniBand NIC, cable and switch.
+6. Storage service layer
+   
+   OSS and OST performance.
+7. Physical storage layer
+   
+   RAID controller, disks and storage latency.
 **My advice for your Senior HPC interview:** Don't start by memorising 50 Lustre commands. First draw the physical architecture on paper, identify where metadata lives, identify where actual data lives, and trace one file from a compute node to an OST. Once you can explain that flow confidently, the installation and troubleshooting commands will make much more sense.&#x20;
