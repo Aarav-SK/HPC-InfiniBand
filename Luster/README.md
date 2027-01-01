@@ -345,7 +345,7 @@ Where will you investigate?
 **MDS and MDT first.**
 
 On MDS:
-
+Full meaning: Lustre Control – Device List.
 ```bash
 lctl dl
 dmesg -T | grep -iE 'lustre|ldiskfs'
